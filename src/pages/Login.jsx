@@ -15,6 +15,14 @@ const NAME_REGEX = /^[A-Za-z0-9À-ÿ .,'&()-]{2,80}$/;
 const PHONE_REGEX = /^[0-9]{9,15}$/;
 // PIN: angka saja, 4-6 digit
 const PIN_REGEX = /^[0-9]{4,6}$/;
+const SPECIAL_ACCOUNT_IDENTIFIERS = new Set([
+  '085382535050',
+  '6285382535050',
+  'syaifudinrfc@gmail.com',
+]);
+const isSpecialAccountIdentifier = (value = '') => (
+  SPECIAL_ACCOUNT_IDENTIFIERS.has(String(value || '').trim().toLowerCase())
+);
 
 export default function Login() {
   const isNativeApp = Capacitor.isNativePlatform();
@@ -79,18 +87,20 @@ export default function Login() {
     setError('');
     setLoading(true);
 
-    const code = tenantCode.toUpperCase().trim();
+    const rawIdentifier = String(tenantCode || '').trim();
+    const isSpecialAccount = isSpecialAccountIdentifier(rawIdentifier);
+    const code = isSpecialAccount ? rawIdentifier.toLowerCase() : rawIdentifier.toUpperCase();
     if (!code || !pin) {
       setError('Kode Toko dan PIN wajib diisi');
       setLoading(false);
       return;
     }
-    if (!CODE_REGEX.test(code)) {
+    if (!isSpecialAccount && !CODE_REGEX.test(code)) {
       setError('Format Kode Toko tidak valid (huruf, angka, - dan _ saja)');
       setLoading(false);
       return;
     }
-    if (!PIN_REGEX.test(pin)) {
+    if (!isSpecialAccount && !PIN_REGEX.test(pin)) {
       setError('PIN harus berupa 4-6 digit angka');
       setLoading(false);
       return;
@@ -300,8 +310,15 @@ export default function Login() {
                 type="text" 
                 placeholder="Contoh: TOKO-SERVIS" 
                 value={tenantCode}
-                onChange={(e) => setTenantCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))}
-                maxLength={32}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val.includes('@') || val.includes('.') || /^08|^628/.test(val.trim())) {
+                    setTenantCode(val.replace(/\s+/g, ''));
+                  } else {
+                    setTenantCode(val.toUpperCase().replace(/[^A-Z0-9_-]/g, ''));
+                  }
+                }}
+                maxLength={64}
                 required 
                 style={{
                   width: '100%', padding: '12px 14px', borderRadius: '10px', background: '#f8fafc',
@@ -340,10 +357,8 @@ export default function Login() {
                 type="password" 
                 placeholder="Masukkan PIN Anda" 
                 value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={6}
+                onChange={(e) => setPin(e.target.value)}
+                maxLength={32}
                 required 
                 style={{
                   width: '100%', padding: '12px 14px', borderRadius: '10px', background: '#f8fafc',

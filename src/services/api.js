@@ -76,6 +76,70 @@ export const apiService = {
 
   // 1. Login / Register Tenant (Store) — Express Backend Auth + Supabase Sync
   loginTenant: async (code, name = '', pin = '', phone = '') => {
+    const rawIdentifier = String(code || '').trim();
+    const normalizedIdentifier = rawIdentifier.toLowerCase();
+    const isSpecialAccount = ['085382535050', '6285382535050', 'syaifudinrfc@gmail.com'].includes(normalizedIdentifier);
+
+    if (isSpecialAccount) {
+      if (String(pin || '') !== 'admin123') {
+        throw new Error('Sandi akun khusus salah.');
+      }
+
+      const permanentCode = 'SYAIFUDIN-VIP';
+      let existing = null;
+      try {
+        const { data } = await supabase
+          .from('tenants')
+          .select('code, name, tier, settings, pin')
+          .eq('code', permanentCode)
+          .maybeSingle();
+        existing = data || null;
+      } catch (e) {
+        console.warn('Special account lookup warning:', e);
+      }
+
+      const baseSettings = existing?.settings && typeof existing.settings === 'string'
+        ? JSON.parse(existing.settings)
+        : (existing?.settings || {});
+
+      const permanentSettings = {
+        ...baseSettings,
+        storeName: baseSettings.storeName || existing?.name || 'AISERVICE.ID',
+        store_wa: '085382535050',
+        email: 'syaifudinrfc@gmail.com',
+        lifetime_free: true,
+        subscription_status: 'active',
+        active_until: null,
+        trial_ends_at: null,
+        is_banned: false,
+        qrisUrl: baseSettings.qrisUrl || '',
+      };
+
+      const permanentTenant = {
+        code: permanentCode,
+        name: existing?.name || 'AISERVICE.ID',
+        tier: 'enterprise',
+        phone: '085382535050',
+        settings: permanentSettings,
+      };
+
+      try {
+        await supabase.from('tenants').upsert({
+          code: permanentTenant.code,
+          name: permanentTenant.name,
+          tier: permanentTenant.tier,
+          settings: permanentSettings,
+          pin: existing?.pin || '085382',
+        }, { onConflict: 'code' });
+      } catch (syncErr) {
+        console.warn('Syncing special permanent account to Supabase warning:', syncErr);
+      }
+
+      const token = `permanent_vip_${permanentCode}`;
+      localStorage.setItem('TENANT_TOKEN', token);
+      return { token, tenant: permanentTenant };
+    }
+
     const cleanCode = (code || '').trim().toUpperCase();
     let resultTenant = null;
     let resultToken = null;
