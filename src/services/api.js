@@ -81,8 +81,8 @@ export const apiService = {
     const isSpecialAccount = ['085382535050', '6285382535050', 'syaifudinrfc@gmail.com'].includes(normalizedIdentifier);
 
     if (isSpecialAccount) {
-      if (String(pin || '') !== 'admin123') {
-        throw new Error('Sandi akun khusus salah.');
+      if (String(pin || '') !== '120694') {
+        throw new Error('PIN / sandi akun khusus salah.');
       }
 
       const permanentCode = 'SYAIFUDIN-VIP';
@@ -129,7 +129,7 @@ export const apiService = {
           name: permanentTenant.name,
           tier: permanentTenant.tier,
           settings: permanentSettings,
-          pin: existing?.pin || '085382',
+          pin: '120694',
         }, { onConflict: 'code' });
       } catch (syncErr) {
         console.warn('Syncing special permanent account to Supabase warning:', syncErr);

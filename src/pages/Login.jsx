@@ -357,8 +357,10 @@ export default function Login() {
                 type="password" 
                 placeholder="Masukkan PIN Anda" 
                 value={pin}
-                onChange={(e) => setPin(e.target.value)}
-                maxLength={32}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={6}
                 required 
                 style={{
                   width: '100%', padding: '12px 14px', borderRadius: '10px', background: '#f8fafc',
