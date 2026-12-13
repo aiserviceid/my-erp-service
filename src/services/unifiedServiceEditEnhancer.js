@@ -282,6 +282,7 @@ const openUnifiedEditor = async (resi) => {
           .eq('tenant_code', state.tenantCode)
           .in('resi', resis);
         if (error) throw error;
+        await Promise.allSettled(resis.map((targetResi) => apiService.removeServiceFinanceLedger(state.tenantCode, targetResi)));
         window.alert(`Pelanggan dan ${resis.length} nota/riwayat servis berhasil dihapus.`);
         window.location.reload();
       } catch (error) {

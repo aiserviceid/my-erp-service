@@ -1,6 +1,15 @@
 import { supabase } from './supabase';
 import { compressImageFile } from '../utils/imageCompressor';
-import { allocateServiceDiscount, normalizeKasbonAmount, normalizeMoneyInteger, normalizeTransactionAmounts, transactionMatchesServiceResi } from '../utils/financeUtils';
+import {
+  allocateServiceDiscount,
+  calculateServiceCommission,
+  isPaidServiceStatus,
+  normalizeKasbonAmount,
+  normalizeMoneyInteger,
+  normalizeTransactionAmounts,
+  parseServiceDiscount,
+  transactionMatchesServiceResi,
+} from '../utils/financeUtils';
 import { demoStore } from './demoStore';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' && window.location.hostname !== 'localhost' ? '/api' : 'http://localhost:3001/api');
@@ -717,6 +726,9 @@ export const apiService = {
         .select()
         .single();
       if (error) throw error;
+      if (data?.tenant_code && data?.resi) {
+        await apiService.syncServiceFinanceLedger(data.tenant_code, data, serviceData);
+      }
       return data;
     } catch (e) {
       console.error('updateService error:', e);
@@ -724,17 +736,164 @@ export const apiService = {
     }
   },
 
-  deleteService: async (resi) => {
+  deleteService: async (resi, tenantCode = null) => {
     try {
-      const { error } = await supabase
-        .from('services')
-        .delete()
-        .eq('resi', resi);
+      let query = supabase.from('services').delete().eq('resi', resi);
+      if (tenantCode) query = query.eq('tenant_code', tenantCode);
+      const { data: deletedRows, error } = await query.select('tenant_code, resi');
       if (error) throw error;
+      const resolvedTenantCode = tenantCode || deletedRows?.[0]?.tenant_code;
+      if (resolvedTenantCode) {
+        await apiService.removeServiceFinanceLedger(resolvedTenantCode, resi);
+      }
       return { success: true };
     } catch (e) {
       console.error('deleteService error:', e);
       throw e;
+    }
+  },
+
+  removeServiceFinanceLedger: async (tenantCode, resi) => {
+    const cleanTenant = String(tenantCode || '').trim();
+    const cleanResi = String(resi || '').trim();
+    if (!cleanTenant || !cleanResi || cleanTenant === 'DEMO-STORE') return;
+
+    const { data: rows, error } = await supabase
+      .from('transactions')
+      .select('id, type, description')
+      .eq('tenant_code', cleanTenant)
+      .ilike('description', `%${cleanResi}%`);
+    if (error) throw error;
+
+    const targetIds = (rows || [])
+      .filter((row) => {
+        const type = String(row?.type || '').toUpperCase();
+        return ['INCOME', 'INCOME_JASA', 'INCOME_SPAREPART', 'OUT_KOMISI'].includes(type)
+          && transactionMatchesServiceResi(row?.description, cleanResi);
+      })
+      .map((row) => row.id)
+      .filter(Boolean);
+
+    if (targetIds.length > 0) {
+      const { error: delError } = await supabase
+        .from('transactions')
+        .delete()
+        .eq('tenant_code', cleanTenant)
+        .in('id', targetIds);
+      if (delError) throw delError;
+    }
+  },
+
+  syncServiceFinanceLedger: async (tenantCode, service, changedFields = {}) => {
+    const cleanTenant = String(tenantCode || service?.tenant_code || '').trim();
+    const cleanResi = String(service?.resi || '').trim();
+    if (!cleanTenant || !cleanResi || cleanTenant === 'DEMO-STORE') return;
+
+    const touchesFinance = ['status', 'part_fee', 'jasa_fee', 'issue', 'technician_id']
+      .some((key) => Object.prototype.hasOwnProperty.call(changedFields || {}, key));
+    if (!touchesFinance) return;
+
+    if (!isPaidServiceStatus(service?.status)) {
+      if (Object.prototype.hasOwnProperty.call(changedFields || {}, 'status')) {
+        await apiService.removeServiceFinanceLedger(cleanTenant, cleanResi);
+      }
+      return;
+    }
+
+    const discount = parseServiceDiscount(service?.issue);
+    const { partAfterDiscount, jasaAfterDiscount } = allocateServiceDiscount(
+      service?.part_fee,
+      service?.jasa_fee,
+      discount,
+    );
+
+    const { data: existingRows, error } = await supabase
+      .from('transactions')
+      .select('id, type, amount, description')
+      .eq('tenant_code', cleanTenant)
+      .ilike('description', `%${cleanResi}%`);
+    if (error) throw error;
+
+    const matching = (existingRows || []).filter((row) => transactionMatchesServiceResi(row?.description, cleanResi));
+    const customerLabel = String(service?.customer_name || '').trim();
+    const customerSuffix = customerLabel ? ` (${customerLabel})` : '';
+
+    const syncIncomeType = async (type, targetAmount, defaultDesc) => {
+      const rows = matching.filter((row) => String(row?.type || '').toUpperCase() === type);
+      if (targetAmount > 0) {
+        if (rows.length > 0) {
+          const [primary, ...duplicates] = rows;
+          if (Number(primary.amount) !== targetAmount) {
+            await supabase.from('transactions').update({ amount: targetAmount }).eq('id', primary.id);
+          }
+          if (duplicates.length > 0) {
+            await supabase.from('transactions').delete().in('id', duplicates.map((d) => d.id));
+          }
+        } else {
+          await supabase.from('transactions').insert([{
+            tenant_code: cleanTenant,
+            type,
+            amount: targetAmount,
+            description: defaultDesc,
+          }]);
+        }
+      } else if (rows.length > 0) {
+        await supabase.from('transactions').delete().in('id', rows.map((r) => r.id));
+      }
+    };
+
+    const legacyIncomeRows = matching.filter((row) => String(row?.type || '').toUpperCase() === 'INCOME');
+    if (legacyIncomeRows.length > 0) {
+      const totalNet = jasaAfterDiscount + partAfterDiscount;
+      if (totalNet > 0) {
+        const [primary, ...duplicates] = legacyIncomeRows;
+        if (Number(primary.amount) !== totalNet) {
+          await supabase.from('transactions').update({ amount: totalNet }).eq('id', primary.id);
+        }
+        if (duplicates.length > 0) {
+          await supabase.from('transactions').delete().in('id', duplicates.map((d) => d.id));
+        }
+      } else {
+        await supabase.from('transactions').delete().in('id', legacyIncomeRows.map((r) => r.id));
+      }
+    } else {
+      await syncIncomeType('INCOME_JASA', jasaAfterDiscount, `Jasa Servis Resi ${cleanResi}${customerSuffix}`);
+      await syncIncomeType('INCOME_SPAREPART', partAfterDiscount, `Sparepart Servis Resi ${cleanResi}${customerSuffix}`);
+    }
+
+    // Sync OUT_KOMISI if technician or jasa/discount changed
+    const commissionRows = matching.filter((row) => String(row?.type || '').toUpperCase() === 'OUT_KOMISI');
+    const employeeId = String(service?.technician_id ?? '').trim();
+    const tenantData = await apiService.getTenantPublic(cleanTenant);
+    const rate = employeeId ? Number(tenantData?.settings?.employee_commissions?.[employeeId] || 0) : 0;
+    const targetCommission = calculateServiceCommission(service, rate);
+
+    if (targetCommission > 0 && employeeId) {
+      const users = await apiService.getUsers(cleanTenant);
+      const employee = (users || []).find((u) => String(u?.id ?? '').trim() === employeeId);
+      const employeeLabel = employee?.name ? ` ${String(employee.name).trim()}` : '';
+      const commissionDesc = `Komisi Teknisi${employeeLabel} | EMP:${employeeId} | Resi ${cleanResi} | ${rate}% dari jasa bersih Rp ${jasaAfterDiscount.toLocaleString('id-ID')}`;
+
+      if (commissionRows.length > 0) {
+        const [primary, ...duplicates] = commissionRows;
+        await supabase
+          .from('transactions')
+          .update({ amount: targetCommission, description: commissionDesc })
+          .eq('id', primary.id);
+        if (duplicates.length > 0) {
+          await supabase.from('transactions').delete().in('id', duplicates.map((d) => d.id));
+        }
+      } else {
+        await supabase.from('transactions').insert([{
+          tenant_code: cleanTenant,
+          type: 'OUT_KOMISI',
+          amount: targetCommission,
+          description: commissionDesc,
+          created_at: service?.updated_at || service?.created_at || new Date().toISOString(),
+        }]);
+      }
+    } else if (commissionRows.length > 0) {
+      await supabase.from('transactions').delete().in('id', commissionRows.map((r) => r.id));
     }
   },
 
@@ -850,16 +1009,20 @@ export const apiService = {
         return data;
       }
       if (endpoint === '/services/finish') {
-        let query = supabase.from('services').update({
+        const updates = {
           status: body.status,
           part_fee: body.part_fee,
           jasa_fee: body.jasa_fee,
           technician_id: body.technician_id,
           ...(body.issue ? { issue: body.issue } : {})
-        }).eq('resi', body.resi);
+        };
+        let query = supabase.from('services').update(updates).eq('resi', body.resi);
         if (body.tenant_code) query = query.eq('tenant_code', body.tenant_code);
         const { data, error } = await query.select().single();
         if (error) throw error;
+        if (data?.tenant_code && data?.resi) {
+          await apiService.syncServiceFinanceLedger(data.tenant_code, data, updates);
+        }
         return data;
       }
       if (endpoint === '/services/update') {
@@ -868,14 +1031,21 @@ export const apiService = {
         if (tenant_code) query = query.eq('tenant_code', tenant_code);
         const { data, error } = await query.select().single();
         if (error) throw error;
+        if ((tenant_code || data?.tenant_code) && data?.resi) {
+          await apiService.syncServiceFinanceLedger(tenant_code || data.tenant_code, data, updates);
+        }
         return data;
       }
       if (endpoint.startsWith('/services/') && endpoint.endsWith('/status')) {
         const resi = endpoint.split('/')[2];
-        let query = supabase.from('services').update({ status: body.status }).eq('resi', resi);
+        const updates = { status: body.status };
+        let query = supabase.from('services').update(updates).eq('resi', resi);
         if (body.tenant_code) query = query.eq('tenant_code', body.tenant_code);
         const { data, error } = await query.select().single();
         if (error) throw error;
+        if ((body.tenant_code || data?.tenant_code) && data?.resi) {
+          await apiService.syncServiceFinanceLedger(body.tenant_code || data.tenant_code, data, updates);
+        }
         return data;
       }
 

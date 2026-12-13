@@ -45,6 +45,12 @@ import { apiService } from '../services/api';
 import { hasFeature } from '../config/tierLimits';
 import UpgradePrompt from './UpgradePrompt';
 import { normalizeWhatsAppNumber, findEmployeePhoneConflict } from '../utils/phoneUtils';
+import {
+  isIncomeTransaction as isIncome,
+  isExpenseTransaction as isExpense,
+  isPaidServiceStatus,
+  parseServiceDiscount,
+} from '../utils/financeUtils';
 
 
 const formatRupiah = (value = 0) => Number(value || 0).toLocaleString('id-ID');
@@ -80,23 +86,18 @@ const formatDateShort = (dateInput) => {
   return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
 };
 
-const getTodayString = () => new Date().toISOString().split('T')[0];
+const toLocalDateString = (d = new Date()) => {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const getTodayString = () => toLocalDateString(new Date());
 
 const getMonthStartString = () => {
   const d = new Date();
-  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().split('T')[0];
-};
-
-const isIncome = (type = '', desc = '') => {
-  const val = String(type || '').toUpperCase();
-  const d = String(desc || '').toLowerCase();
-  return val === 'POS_SALES' || val === 'INCOME' || val.startsWith('INCOME') || val.includes('SERVICE') || val.includes('SERVIS') || val.includes('PAYMENT') || d.includes('servis') || d.includes('resi') || d.includes('penjualan');
-};
-
-const isExpense = (type = '', desc = '') => {
-  const val = String(type || '').toUpperCase();
-  const d = String(desc || '').toLowerCase();
-  return val === 'EXPENSE' || val === 'BON_KARYAWAN' || val === 'KASBON' || val === 'CASH_ADVANCE' || val.startsWith('OUT_') || val.includes('PENGELUARAN') || d.includes('beli') || d.includes('operasional');
+  return toLocalDateString(new Date(d.getFullYear(), d.getMonth(), 1));
 };
 
 const EXPENSE_CATEGORIES = [
@@ -198,6 +199,7 @@ export default function PremiumFinanceReport({
     const serviceIncome = incomeTxs
       .filter((tx) => {
         const type = String(tx.type || '').toUpperCase();
+        if (type === 'POS_SALES') return false;
         const desc = String(tx.description || '').toLowerCase();
         return type.startsWith('INCOME') || desc.includes('servis') || desc.includes('resi');
       })
@@ -208,17 +210,15 @@ export default function PremiumFinanceReport({
     // Data Servis Belum Lunas / Piutang
     const unpaidServices = services.filter((s) => {
       const status = String(s.status || '').toUpperCase();
-      const isFinished = status === 'SELESAI';
-      const isNotPickedUp = status !== 'DIAMBIL' && status !== 'DI_AMBIL' && status !== 'DIBATALKAN';
-      return isFinished || isNotPickedUp;
+      return !isPaidServiceStatus(status) && status !== 'DIBATALKAN';
     });
 
     const unpaidTotal = unpaidServices.reduce((sum, s) => {
       const est = Number(s.estimasi_biaya || 0);
       const part = Number(s.part_fee || 0);
       const jasa = Number(s.jasa_fee || 0);
-      const disc = Number(s.diskon || 0);
-      const total = part + jasa > 0 ? (part + jasa - disc) : est;
+      const disc = parseServiceDiscount(s.issue) || Number(s.diskon || 0);
+      const total = part + jasa > 0 ? Math.max(0, part + jasa - disc) : est;
       return sum + Math.max(0, total);
     }, 0);
 
@@ -1372,8 +1372,8 @@ export default function PremiumFinanceReport({
                   const est = Number(s.estimasi_biaya || 0);
                   const part = Number(s.part_fee || 0);
                   const jasa = Number(s.jasa_fee || 0);
-                  const disc = Number(s.diskon || 0);
-                  const billTotal = part + jasa > 0 ? (part + jasa - disc) : est;
+                  const disc = parseServiceDiscount(s.issue) || Number(s.diskon || 0);
+                  const billTotal = part + jasa > 0 ? Math.max(0, part + jasa - disc) : est;
                   const phoneConflict = findEmployeePhoneConflict(s.customer_phone, users);
 
                   return (

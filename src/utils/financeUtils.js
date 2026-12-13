@@ -102,5 +102,46 @@ export const parseKasbonDescription = (description = '') => {
 };
 
 export const isPaidServiceStatus = (status = '') => (
-  ['DIAMBIL', 'DI AMBIL'].includes(String(status || '').trim().toUpperCase())
+  ['DIAMBIL', 'DI AMBIL', 'DI_AMBIL'].includes(String(status || '').trim().toUpperCase())
 );
+
+export const parseServiceDiscount = (issue = '') => {
+  const match = String(issue || '').match(/\[Diskon:\s*Rp\s*([^\]]+)\]/i);
+  return match ? Math.max(0, normalizeMoneyInteger(match[1])) : 0;
+};
+
+export const calculateServiceCommission = (service, commissionRate = 0) => {
+  const rate = Math.max(0, Math.min(100, Number(commissionRate) || 0));
+  if (rate <= 0 || !service) return 0;
+  const discount = parseServiceDiscount(service.issue);
+  const { jasaAfterDiscount } = allocateServiceDiscount(service.part_fee, service.jasa_fee, discount);
+  return Math.floor(jasaAfterDiscount * (rate / 100));
+};
+
+const NON_LEDGER_TYPES = new Set(['BON_PENDING', 'BON_REJECTED']);
+const INCOME_TYPES = new Set(['POS_SALES', 'INCOME', 'INCOME_JASA', 'INCOME_SPAREPART', 'SAWER_IN']);
+const EXPENSE_TYPES = new Set(['EXPENSE', 'BON_KARYAWAN', 'KASBON', 'CASH_ADVANCE', 'WITHDRAWAL', 'OUT_KOMISI', 'OUT_KASBON', 'OUT_OPERASIONAL']);
+
+export const isIncomeTransaction = (typeOrTx = '', desc = '') => {
+  const isObj = typeOrTx && typeof typeOrTx === 'object';
+  const val = String(isObj ? typeOrTx.type : typeOrTx || '').trim().toUpperCase();
+  const d = String(isObj ? typeOrTx.description : desc || '').toLowerCase();
+
+  if (NON_LEDGER_TYPES.has(val) || val.startsWith('ATTENDANCE_')) return false;
+  if (EXPENSE_TYPES.has(val) || val.startsWith('OUT_') || val.includes('PENGELUARAN')) return false;
+  if (INCOME_TYPES.has(val) || val.startsWith('INCOME')) return true;
+  if (val) return val.includes('SERVICE') || val.includes('SERVIS') || val.includes('PAYMENT');
+  return d.includes('servis') || d.includes('resi') || d.includes('penjualan');
+};
+
+export const isExpenseTransaction = (typeOrTx = '', desc = '') => {
+  const isObj = typeOrTx && typeof typeOrTx === 'object';
+  const val = String(isObj ? typeOrTx.type : typeOrTx || '').trim().toUpperCase();
+  const d = String(isObj ? typeOrTx.description : desc || '').toLowerCase();
+
+  if (NON_LEDGER_TYPES.has(val) || val.startsWith('ATTENDANCE_')) return false;
+  if (INCOME_TYPES.has(val) || val.startsWith('INCOME')) return false;
+  if (EXPENSE_TYPES.has(val) || val.startsWith('OUT_') || val.includes('PENGELUARAN')) return true;
+  if (val) return false;
+  return d.includes('beli') || d.includes('operasional');
+};

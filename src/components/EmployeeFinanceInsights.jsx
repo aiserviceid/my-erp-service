@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { isPaidServiceStatus } from '../utils/financeUtils';
+import { calculateServiceCommission, isPaidServiceStatus } from '../utils/financeUtils';
 import {
   AreaChart,
   Area,
@@ -40,11 +40,11 @@ export default function EmployeeFinanceInsights({ services = [], employee, salar
         const created = new Date(service.created_at || 0);
         return created.getFullYear() === month.getFullYear() && created.getMonth() === month.getMonth();
       });
-      const jasa = monthServices.reduce((sum, service) => sum + Number(service.jasa_fee || 0), 0);
+      const komisi = monthServices.reduce((sum, service) => sum + calculateServiceCommission(service, commissionRate), 0);
       return {
         month: month.toLocaleDateString('id-ID', { month: 'short' }),
         Gaji: Number(salary || 0),
-        Komisi: Math.floor(jasa * (Number(commissionRate || 0) / 100)),
+        Komisi: komisi,
       };
     });
   }, [completedServices, salary, commissionRate]);
@@ -117,7 +117,7 @@ export default function EmployeeFinanceInsights({ services = [], employee, salar
             <tbody>
               {completedServices.slice(0, 10).map((service) => {
                 const jasa = Number(service.jasa_fee || 0);
-                const commission = Math.floor(jasa * (Number(commissionRate || 0) / 100));
+                const commission = calculateServiceCommission(service, commissionRate);
                 return (
                   <tr key={`${service.resi}-${service.created_at}`}>
                     <td>{service.created_at ? new Date(service.created_at).toLocaleDateString('id-ID') : '-'}</td>

@@ -1,5 +1,6 @@
 import { AlertTriangle, BarChart3, CheckCircle2, Clock, MessageCircle, PackageSearch, Plus, ShoppingCart, TrendingUp, TrendingDown, DollarSign } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { isIncomeTransaction as isRevenueTransaction, isExpenseTransaction } from '../utils/financeUtils';
 
 const money = (value = 0) => {
   const val = Number(value || 0);
@@ -18,16 +19,6 @@ const getDayLabel = (date) => date.toLocaleDateString('id-ID', { weekday: 'short
 const serviceIsOpen = (status = '') => !['SELESAI', 'DIAMBIL', 'DI AMBIL', 'DIBATALKAN'].includes(String(status).toUpperCase());
 const serviceIsReady = (status = '') => String(status).toUpperCase() === 'SELESAI';
 const isPhysicalProduct = (product) => String(product?.category || '').toUpperCase() !== 'JASA';
-const isRevenueTransaction = (trx) => {
-  const type = String(trx?.type || '').toUpperCase();
-  return type === 'INCOME' || type.startsWith('INCOME_') || type === 'POS_SALES';
-};
-
-const isExpenseTransaction = (trx) => {
-  const type = String(trx?.type || '').toUpperCase();
-  const desc = String(trx?.description || '').toLowerCase();
-  return type === 'EXPENSE' || type === 'BON_KARYAWAN' || type === 'KASBON' || type === 'CASH_ADVANCE' || type.startsWith('OUT_') || type.includes('PENGELUARAN') || desc.includes('beli') || desc.includes('operasional');
-};
 
 export default function PremiumDashboardSummary({
   services = [],

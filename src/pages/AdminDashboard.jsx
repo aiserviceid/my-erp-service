@@ -12,6 +12,7 @@ import { buildManualWhatsAppUrl, buildServiceStatusMessage, sendWhatsAppNotifica
 import { getServiceReceiptLabel, getServiceReceiptType, openNativeServiceReceipt } from '../services/nativePrintBridge';
 import { compressImageFile } from '../utils/imageCompressor';
 import { copyText } from '../utils/clipboard';
+import { isExpenseTransaction, isIncomeTransaction } from '../utils/financeUtils';
 import UpgradePrompt from '../components/UpgradePrompt';
 import MobileTabBar from '../components/MobileTabBar';
 import PremiumDashboardSummary from '../components/PremiumDashboardSummary';
@@ -418,11 +419,12 @@ Klik OK hanya jika Anda yakin nomor ini memang nomor pelanggan.`);
   };
   
   const exportToExcel = (txs) => {
+    const ledgerTxs = (txs || []).filter((t) => isIncomeTransaction(t) || isExpenseTransaction(t));
     // 1. Kalkulasi Ringkasan
-    const totalServisJasa = txs.filter(t => t.type === 'INCOME' || t.type === 'INCOME_JASA').reduce((sum, t) => sum + (t.amount || 0), 0);
-    const totalServisSparepart = txs.filter(t => t.type === 'INCOME_SPAREPART').reduce((sum, t) => sum + (t.amount || 0), 0);
-    const totalPOS = txs.filter(t => t.type === 'POS_SALES').reduce((sum, t) => sum + (t.amount || 0), 0);
-    const totalExpense = txs.filter(t => t.type === 'BON_KARYAWAN' || t.type === 'EXPENSE' || t.type === 'WITHDRAWAL').reduce((sum, t) => sum + (t.amount || 0), 0);
+    const totalServisJasa = ledgerTxs.filter(t => t.type === 'INCOME' || t.type === 'INCOME_JASA').reduce((sum, t) => sum + (t.amount || 0), 0);
+    const totalServisSparepart = ledgerTxs.filter(t => t.type === 'INCOME_SPAREPART').reduce((sum, t) => sum + (t.amount || 0), 0);
+    const totalPOS = ledgerTxs.filter(t => t.type === 'POS_SALES').reduce((sum, t) => sum + (t.amount || 0), 0);
+    const totalExpense = ledgerTxs.filter(t => isExpenseTransaction(t)).reduce((sum, t) => sum + (t.amount || 0), 0);
     const netProfit = (totalServisJasa + totalServisSparepart + totalPOS) - totalExpense;
 
     // 2. Buat Struktur Laporan (Array of Arrays)
@@ -435,7 +437,7 @@ Klik OK hanya jika Anda yakin nomor ini memang nomor pelanggan.`);
       ['Pemasukan Servis (Jasa)', totalServisJasa],
       ['Pemasukan Servis (Sparepart)', totalServisSparepart],
       ['Penjualan Kasir (POS)', totalPOS],
-      ['Total Pengeluaran / Kasbon', totalExpense],
+      ['Total Pengeluaran / Kasbon / Komisi', totalExpense],
       ['LABA BERSIH KAS', netProfit],
       [],
       ['=== RINCIAN TRANSAKSI ==='],
@@ -443,9 +445,21 @@ Klik OK hanya jika Anda yakin nomor ini memang nomor pelanggan.`);
     ];
 
     // 3. Masukkan Data Transaksi
-    txs.forEach(t => {
-      const typeStr = t.type === 'INCOME' || t.type.startsWith('INCOME_') ? 'Pendapatan Servis' : t.type === 'POS_SALES' ? 'Penjualan Kasir' : t.type === 'BON_KARYAWAN' ? 'Kasbon/Pinjaman' : t.type === 'EXPENSE' ? 'Pengeluaran Lain' : t.type === 'WITHDRAWAL' ? 'Tarik Saldo Laba' : 'Lainnya';
-      const amount = (t.type === 'INCOME' || t.type.startsWith('INCOME_') || t.type === 'POS_SALES' ? t.amount : -t.amount);
+    ledgerTxs.forEach(t => {
+      const typeStr = (t.type === 'INCOME' || String(t.type || '').startsWith('INCOME_'))
+        ? 'Pendapatan Servis'
+        : t.type === 'POS_SALES'
+          ? 'Penjualan Kasir'
+          : t.type === 'BON_KARYAWAN'
+            ? 'Kasbon/Pinjaman'
+            : t.type === 'OUT_KOMISI'
+              ? 'Komisi Teknisi'
+              : t.type === 'EXPENSE'
+                ? 'Pengeluaran Lain'
+                : t.type === 'WITHDRAWAL'
+                  ? 'Tarik Saldo Laba'
+                  : 'Lainnya';
+      const amount = (isIncomeTransaction(t) ? t.amount : -t.amount);
       aoa.push([
         new Date(t.created_at).toLocaleString('id-ID'),
         typeStr,
@@ -1030,7 +1044,7 @@ Klik OK hanya jika Anda yakin nomor ini memang nomor pelanggan.`);
       setShowEditServiceNota(true);
       return;
     }
-    if (normalizedStatus === 'DIAMBIL' && !service.part_fee && !service.jasa_fee) {
+    if (normalizedStatus === 'DIAMBIL' && Number(service.part_fee || 0) <= 0 && Number(service.jasa_fee || 0) <= 0) {
       alert('Isi rincian biaya servis lewat status Selesai terlebih dahulu sebelum menandai Diambil.');
       return;
     }

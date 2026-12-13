@@ -1,8 +1,23 @@
-﻿{
+{
   "framework": "vite",
   "buildCommand": "vite build",
   "outputDirectory": "dist",
   "routes": [
+    {
+      "src": "/sw.js",
+      "headers": {
+        "Cache-Control": "no-cache, no-store, must-revalidate"
+      },
+      "continue": true
+    },
+    {
+      "src": "/manifest.webmanifest",
+      "headers": {
+        "Content-Type": "application/manifest+json",
+        "Cache-Control": "no-cache"
+      },
+      "continue": true
+    },
     {
       "handle": "filesystem"
     },

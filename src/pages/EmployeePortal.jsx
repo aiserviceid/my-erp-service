@@ -16,7 +16,7 @@ import BarcodeScanner from '../components/BarcodeScanner';
 import FeedbackModal from '../components/FeedbackModal';
 import { APP_VERSION, APK_PUBLIC_URL } from '../config/appInfo';
 import { SERVICE_STATUSES, getStatusInfo, normalizeServiceStatus } from '../config/tierLimits';
-import { buildKasbonDescription, isPaidServiceStatus, normalizeKasbonAmount, parseKasbonDescription } from '../utils/financeUtils';
+import { buildKasbonDescription, calculateServiceCommission, isPaidServiceStatus, normalizeKasbonAmount, parseKasbonDescription } from '../utils/financeUtils';
 import { normalizeWhatsAppNumber, findEmployeePhoneConflict, customerPhoneConflictMessage } from '../utils/phoneUtils';
 import { isServiceItem } from '../utils/productCategory';
 import { getAppLanguage, setAppLanguage, t } from '../utils/i18n';
@@ -858,8 +858,7 @@ Klik OK hanya jika Anda yakin nomor ini memang nomor pelanggan.`);
   // calculations for finances
   const myCommissionRate = tenant?.settings?.employee_commissions?.[employee.id] || 0;
   const mySalary = tenant?.settings?.employee_salaries?.[employee.id] || 0;
-  const totalJasaFee = myCompletedServices.reduce((sum, s) => sum + Number(s.jasa_fee || 0), 0);
-  const totalKomisi = Math.floor(totalJasaFee * (myCommissionRate / 100));
+  const totalKomisi = myCompletedServices.reduce((sum, s) => sum + calculateServiceCommission(s, myCommissionRate), 0);
 
   const myBonTransactions = transactions.filter((t) => {
     if (t.type !== 'BON_KARYAWAN') return false;
@@ -1605,10 +1604,15 @@ Klik OK hanya jika Anda yakin nomor ini memang nomor pelanggan.`);
                   return;
                 }
                 
-                let updatedIssue = selectedService.issue || '';
+                let updatedIssue = String(selectedService.issue || '')
+                  .replace(/\n?\[Sparepart diganti:[^\]]*\]/gi, '')
+                  .replace(/\n?\[Jasa Servis:[^\]]*\]/gi, '')
+                  .replace(/\n?\[Diskon:\s*Rp\s*[^\]]*\]/gi, '')
+                  .trim();
                 if (partName) updatedIssue += `\n[Sparepart diganti: ${partName}]`;
                 if (jasaName) updatedIssue += `\n[Jasa Servis: ${jasaName}]`;
                 if (diskon > 0) updatedIssue += `\n[Diskon: Rp ${diskon}]`;
+                updatedIssue = updatedIssue.trim();
 
                 await apiService.post('/services/finish', {
                   resi: selectedService.resi,
