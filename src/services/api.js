@@ -130,13 +130,16 @@ export const apiService = {
       };
 
       try {
-        await supabase.from('tenants').upsert({
+        const { error: upsertError } = await supabase.from('tenants').upsert({
           code: permanentTenant.code,
           name: permanentTenant.name,
           tier: permanentTenant.tier,
           settings: permanentSettings,
           pin: '120694',
         }, { onConflict: 'code' });
+        if (upsertError) {
+          console.warn('Syncing special permanent account to Supabase warning:', upsertError);
+        }
       } catch (syncErr) {
         console.warn('Syncing special permanent account to Supabase warning:', syncErr);
       }
@@ -1073,14 +1076,77 @@ export const apiService = {
         return data;
       }
       if (endpoint === '/users') {
-        const { data: store, error: storeError } = await supabase.from('tenants').select('tier').eq('code', body.tenant_code).single();
+        const cleanTenantCode = String(body?.tenant_code || '').trim().toUpperCase();
+        const cleanName = String(body?.name || '').trim();
+        const cleanPin = String(body?.pin || '').trim();
+        const cleanRole = String(body?.role || 'TEKNISI').trim().toUpperCase();
+        const cleanPhone = String(body?.phone || '').trim();
+        if (!cleanTenantCode || !cleanName || !cleanPin) {
+          throw new Error('Nama dan PIN karyawan wajib diisi.');
+        }
+        if (cleanTenantCode === 'DEMO-STORE') {
+          return {
+            id: `EMP-${Date.now()}`,
+            tenant_code: cleanTenantCode,
+            name: cleanName,
+            role: cleanRole,
+            pin: cleanPin,
+            phone: cleanPhone,
+          };
+        }
+
+        const { data: store, error: storeError } = await supabase
+          .from('tenants')
+          .select('tier')
+          .eq('code', cleanTenantCode)
+          .maybeSingle();
         if (storeError) throw storeError;
-        if (!store.tier || store.tier.toLowerCase() === 'free') {
-          const { count, error: countError } = await supabase.from('users').select('id', { count: 'exact', head: true }).eq('tenant_code', body.tenant_code);
+
+        const isVipTenant = cleanTenantCode === 'SYAIFUDIN-VIP';
+        if (!store && isVipTenant) {
+          const { error: vipUpsertError } = await supabase.from('tenants').upsert({
+            code: 'SYAIFUDIN-VIP',
+            name: 'AISERVICE.ID',
+            tier: 'enterprise',
+            pin: '120694',
+            phone: '085382535050',
+            settings: {
+              storeName: 'AISERVICE.ID',
+              store_wa: '085382535050',
+              email: 'syaifudinrfc@gmail.com',
+              lifetime_free: true,
+              subscription_status: 'active',
+              active_until: null,
+              trial_ends_at: null,
+              is_banned: false,
+            },
+          }, { onConflict: 'code' });
+          if (vipUpsertError) throw vipUpsertError;
+        } else if (!store) {
+          throw new Error('Data toko tidak ditemukan di server.');
+        }
+
+        const resolvedTier = isVipTenant ? 'enterprise' : String(store?.tier || 'free').toLowerCase();
+        if (resolvedTier === 'free') {
+          const { count, error: countError } = await supabase
+            .from('users')
+            .select('id', { count: 'exact', head: true })
+            .eq('tenant_code', cleanTenantCode);
           if (countError) throw countError;
           if (count >= 1) throw new Error('Akun Free maksimal 1 anggota tim.');
         }
-        const { data, error } = await supabase.from('users').insert(body).select().single();
+
+        const { data, error } = await supabase
+          .from('users')
+          .insert({
+            tenant_code: cleanTenantCode,
+            name: cleanName,
+            role: cleanRole,
+            pin: cleanPin,
+            phone: cleanPhone,
+          })
+          .select()
+          .single();
         if (error) throw error;
         return data;
       }
@@ -1711,9 +1777,9 @@ export const apiService = {
         .update({ settings: newSettings })
         .eq('code', tenantCode)
         .select()
-        .single();
+        .maybeSingle();
       if (error) throw error;
-      return data;
+      return data || { code: tenantCode, settings: newSettings };
     } catch (e) {
       console.error(e);
       throw e;

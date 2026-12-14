@@ -3268,15 +3268,15 @@ Klik OK hanya jika Anda yakin nomor ini memang nomor pelanggan.`);
                     </select>
                     <input type="number" className="input-field" placeholder="Gaji/Bulan (Rp)" id="newEmpSalary" style={{ width: '150px' }} />
                     <input type="number" className="input-field" placeholder="% Komisi" id="newEmpComm" style={{ width: '100px' }} />
-                    <button className="btn btn-primary" disabled={addingEmployee || (isFree && users.length >= 1)} onClick={async () => {
+                    <button type="button" className="btn btn-primary" disabled={addingEmployee || (isFree && users.length >= 1)} onClick={async () => {
                       if (employeeSubmissionLock.current) return;
                       if (isFree && users.length >= 1) return alert('Akun Free maksimal 1 anggota tim.');
-                      const name = document.getElementById('newEmpName').value;
-                      const phone = document.getElementById('newEmpPhone').value;
-                      const pin = document.getElementById('newEmpPin').value;
+                      const name = (document.getElementById('newEmpName').value || '').trim();
+                      const phone = (document.getElementById('newEmpPhone').value || '').trim();
+                      const pin = (document.getElementById('newEmpPin').value || '').trim();
                       const role = document.getElementById('newEmpRole').value;
-                      const salary = document.getElementById('newEmpSalary').value || '0';
-                      const comm = document.getElementById('newEmpComm').value || '0';
+                      const salary = Number.parseInt(document.getElementById('newEmpSalary').value || '0', 10) || 0;
+                      const comm = Number.parseInt(document.getElementById('newEmpComm').value || '0', 10) || 0;
                       if (!name || !pin) return alert('Nama dan PIN wajib diisi');
                       employeeSubmissionLock.current = true;
                       setAddingEmployee(true);
@@ -3284,12 +3284,14 @@ Klik OK hanya jika Anda yakin nomor ini memang nomor pelanggan.`);
                         const newUser = await apiService.post('/users', { tenant_code: tenant.code, name, role, pin, phone });
                         
                         const currentSettings = tenant.settings || {};
-                        const employee_commissions = currentSettings.employee_commissions || {};
-                        const employee_salaries = currentSettings.employee_salaries || {};
-                        employee_commissions[newUser.id] = parseInt(comm);
-                        employee_salaries[newUser.id] = parseInt(salary);
+                        const employee_commissions = { ...(currentSettings.employee_commissions || {}), [newUser.id]: comm };
+                        const employee_salaries = { ...(currentSettings.employee_salaries || {}), [newUser.id]: salary };
                         const newSettings = { ...currentSettings, employee_commissions, employee_salaries };
-                        await apiService.updateTenantSettings(tenant.code, newSettings);
+                        try {
+                          await apiService.updateTenantSettings(tenant.code, newSettings);
+                        } catch (settingsErr) {
+                          console.warn('Gagal menyinkronkan gaji/komisi karyawan ke pengaturan toko:', settingsErr);
+                        }
                         updateTenantSettings(newSettings);
 
                         setUsers([...users, newUser]);
