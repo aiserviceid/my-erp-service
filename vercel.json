@@ -23,6 +23,10 @@
       "dest": "/api/admin/ai-config"
     },
     {
+      "src": "/supabase/(.*)",
+      "dest": "https://jgnyjgzwzksvheqhysye.supabase.co/$1"
+    },
+    {
       "handle": "filesystem"
     },
     {

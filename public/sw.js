@@ -1,4 +1,4 @@
-const CACHE_NAME = 'unitpro-pwa-v1';
+const CACHE_NAME = 'unitpro-pwa-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -37,8 +37,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache API calls or version checks
-  if (url.pathname.startsWith('/api/') || url.pathname === '/version.json' || url.pathname === '/sw.js') {
+  // Never cache API calls, Supabase proxy requests, or version checks
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/supabase/') || url.pathname === '/version.json' || url.pathname === '/sw.js') {
     return;
   }
 
