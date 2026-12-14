@@ -19,6 +19,10 @@
       "continue": true
     },
     {
+      "src": "/api/admin/ai-config/test",
+      "dest": "/api/admin/ai-config"
+    },
+    {
       "handle": "filesystem"
     },
     {
