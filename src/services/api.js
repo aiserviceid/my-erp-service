@@ -1109,7 +1109,6 @@ export const apiService = {
             name: 'AISERVICE.ID',
             tier: 'enterprise',
             pin: '120694',
-            phone: '085382535050',
             settings: {
               storeName: 'AISERVICE.ID',
               store_wa: '085382535050',
