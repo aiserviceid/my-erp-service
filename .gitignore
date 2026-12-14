@@ -27,3 +27,10 @@ dist-ssr
 
 .vercel
 .env*
+
+# Kredensial signing Android (jangan pernah di-commit)
+*.jks
+*.keystore
+keystore.properties
+signing-lineage*
+keystore_base64.txt
