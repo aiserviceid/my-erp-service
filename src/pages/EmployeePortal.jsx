@@ -1,4 +1,4 @@
-import { ServicePhoto } from '../components/ServicePhoto';
+import { ServicePhoto, ServicePhotoInput } from '../components/ServicePhoto';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Barcode from 'react-barcode';
 import { useStore } from '../store/useStore';
@@ -32,6 +32,7 @@ const createServiceUnit = () => ({
   kelengkapan: '',
   issue: '',
   technician_id: '',
+  photo_url: null,
 });
 
 export default function EmployeePortal() {
@@ -123,6 +124,7 @@ export default function EmployeePortal() {
   };
   const [showServiceModal, setShowServiceModal] = useState(false);
   const [isAddingService, setIsAddingService] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const serviceSubmissionLockRef = useRef(false);
   const [showBonModal, setShowBonModal] = useState(false);
   const [showTransferModal, setShowTransferModal] = useState(false);
@@ -521,6 +523,7 @@ Klik OK hanya jika Anda yakin nomor ini memang nomor pelanggan.`);
       issue: `${unit.issue.trim()} | Kelengkapan: ${unit.kelengkapan.trim() || '-'}`,
       technician_id: unit.technician_id,
       status: 'PROSES',
+      ...(unit.photo_url ? { photo_url: unit.photo_url } : {}),
     }));
 
     serviceSubmissionLockRef.current = true;
@@ -1917,6 +1920,7 @@ Klik OK hanya jika Anda yakin nomor ini memang nomor pelanggan.`);
                     <div className="service-unit-card__header"><strong>Unit {index + 1}</strong>{serviceUnits.length > 1 && <button type="button" className="service-unit-remove" onClick={() => removeServiceUnit(unit.id)}>Hapus unit</button>}</div>
                     <input type="text" className="input-field" placeholder="Perangkat, misalnya Laptop ASUS" value={unit.device} onChange={(event) => updateServiceUnit(unit.id, 'device', event.target.value)} autoFocus={index === 0} />
                     <input type="text" className="input-field" placeholder="Kelengkapan, misalnya charger dan tas" value={unit.kelengkapan} onChange={(event) => updateServiceUnit(unit.id, 'kelengkapan', event.target.value)} />
+                    <ServicePhotoInput value={unit.photo_url} onChange={(val) => updateServiceUnit(unit.id, 'photo_url', val)} onBusy={setPhotoBusy} />
                   </div>)}
                   <button type="button" className="btn btn-ghost service-add-unit" onClick={addServiceUnit}><Plus size={17} /> Tambah Unit Lain</button>
                 </>}
@@ -1935,7 +1939,7 @@ Klik OK hanya jika Anda yakin nomor ini memang nomor pelanggan.`);
               {serviceWizardError && <p className="service-wizard-error">{serviceWizardError}</p>}
               <div className="service-wizard-actions">
                 {serviceWizardStep > 1 ? <button type="button" className="btn btn-ghost" onClick={() => moveServiceWizard(-1)}><ChevronLeft size={18} /> Kembali</button> : <button type="button" className="btn btn-ghost" onClick={closeServiceWizard}>Batal</button>}
-                {serviceWizardStep < 4 ? <button type="button" className="btn btn-primary" onClick={() => moveServiceWizard(1)}>Lanjut <ChevronRight size={18} /></button> : <button type="submit" className="btn btn-primary" disabled={isAddingService} aria-busy={isAddingService}><Plus size={18} /> {isAddingService ? 'Sedang menyimpan...' : `Simpan ${serviceUnits.length} Unit`}</button>}
+                {serviceWizardStep < 4 ? <button type="button" className="btn btn-primary" disabled={photoBusy} onClick={() => moveServiceWizard(1)}>Lanjut <ChevronRight size={18} /></button> : <button type="submit" className="btn btn-primary" disabled={isAddingService || photoBusy} aria-busy={isAddingService || photoBusy}><Plus size={18} /> {isAddingService ? 'Sedang menyimpan...' : `Simpan ${serviceUnits.length} Unit`}</button>}
               </div>
             </form>
           </div>
